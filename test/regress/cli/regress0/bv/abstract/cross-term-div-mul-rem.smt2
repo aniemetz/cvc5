@@ -1,5 +1,6 @@
 ; REQUIRES: unrestricted-mode
 ; COMMAND-LINE: --bv-abstraction --bv-abstraction-size=3
+; COMMAND-LINE: --bv-abstraction --bv-abstraction-size=3 --bv-solver=bitblast-internal
 ; EXPECT: unsat
 ; Proof testing is disabled because it switches to --bv-solver=bitblast-internal,
 ; which does not support the bit-vector abstraction exercised by this test.

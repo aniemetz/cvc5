@@ -1,5 +1,6 @@
 ; REQUIRES: unrestricted-mode
 ; COMMAND-LINE: --bv-abstraction --produce-unsat-cores
+; COMMAND-LINE: --bv-abstraction --produce-unsat-cores --bv-solver=bitblast-internal
 ; EXPECT: unsat
 ; Proof testing is disabled because it switches to --bv-solver=bitblast-internal,
 ; which does not support the bit-vector abstraction exercised by this test.

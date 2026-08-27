@@ -267,6 +267,7 @@ enum class InferenceId
   BV_BITBLAST_CONFLICT,
   BV_BITBLAST_INTERNAL_EAGER_LEMMA,
   BV_BITBLAST_INTERNAL_BITBLAST_LEMMA,
+  BV_ABSTRACTION_REFINEMENT,
   // ---------------------------------- end bitvector theory
 
   // ---------------------------------- datatypes theory
