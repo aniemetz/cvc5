@@ -185,7 +185,7 @@ void BVSolverBitblast::postCheck(Theory::Effort level)
         // abstraction constants are bit-blasted as variables, so the
         // multiplier/divider circuits are never built. The fact -> literal
         // bookkeeping still keys on the original `fact`.
-        Node afact = d_am ? d_am->abstract(fact) : fact;
+        Node afact = abstractFact(fact);
         d_bitblaster->bbAtom(afact);
         Node bb_fact = d_bitblaster->getStoredBBAtom(afact);
         d_cnfStream->convertAndAssert(bb_fact, false, false);
@@ -210,7 +210,7 @@ void BVSolverBitblast::postCheck(Theory::Effort level)
       }
       else
       {
-        Node afact = d_am ? d_am->abstract(fact) : fact;
+        Node afact = abstractFact(fact);
         d_bitblaster->bbAtom(afact);
         Node bb_fact = d_bitblaster->getStoredBBAtom(afact);
         d_cnfStream->ensureLiteral(bb_fact);
@@ -391,7 +391,15 @@ Node BVSolverBitblast::getValue(TNode node, bool initialize)
 
   if (d_am && d_am->abstractable(node) && d_am->isAbstracted(node))
   {
-    node = d_am->getAbstraction(node);
+    // Only report the value of the abstraction constant if it is relevant,
+    // i.e., refined. Otherwise, we fall back to the term itself, as for a term
+    // that was not abstracted (in incremental mode, the constant may still be
+    // bit-blasted from a previous user context, with a stale value).
+    TNode t = d_am->getAbstraction(node);
+    if (d_am->isRelevant(t))
+    {
+      node = t;
+    }
   }
 
   NodeManager* nm = node.getNodeManager();
@@ -445,6 +453,17 @@ void BVSolverBitblast::handleEagerAtom(TNode fact, bool assertFact)
   }
   // Clear cache since we only need to do this once per bit-blasted atom.
   registeredAtoms.clear();
+}
+
+Node BVSolverBitblast::abstractFact(TNode fact)
+{
+  if (d_am == nullptr)
+  {
+    return fact;
+  }
+  Node afact = d_am->abstract(fact);
+  d_am->notifyFact(afact);
+  return afact;
 }
 
 prop::SatValue BVSolverBitblast::refine(

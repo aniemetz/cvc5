@@ -39,6 +39,7 @@
 
 #include <unordered_map>
 
+#include "context/cdhashmap.h"
 #include "context/cdhashset.h"
 #include "expr/node.h"
 #include "smt/env_obj.h"
@@ -79,8 +80,20 @@ class AbstractionModule : protected EnvObj
   Node abstract(TNode fact);
 
   /**
-   * Check the current model for consistency with every abstracted term
-   * and collect refinement lemmas.
+   * Notify the module that a fact was asserted. Marks the abstraction constants
+   * that occur in its abstraction `afact` as relevant in the current user
+   * context, together with the abstraction constants they depend on (the ones
+   * that occur in the operands of the terms they abstract). Only relevant
+   * abstraction constants are refined by check(), see d_relevant.
+   *
+   * @param afact The abstraction of the asserted fact, as returned by
+   *              abstract().
+   */
+  void notifyFact(TNode afact);
+
+  /**
+   * Check the current model for consistency with every relevant abstracted
+   * term (see notifyFact()) and collect refinement lemmas.
    *
    * For each abstracted term, to check consistency with the actual semantics
    * of the abstracted operation, its value under the current model is evaluated
@@ -127,11 +140,19 @@ class AbstractionModule : protected EnvObj
    */
   TNode getAbstraction(TNode node) const;
 
+  /**
+   * @return True if given abstraction constant is relevant in the current user
+   *         context, i.e., if it is refined by check(), see d_relevant. The
+   *         value of an abstraction constant that is not relevant is
+   *         meaningless.
+   */
+  bool isRelevant(TNode t) const;
+
 #ifdef CVC5_ASSERTIONS
   /**
-   * @return True if every abstracted term is consistent with the current model,
-   *         i.e. `op(v_x, v_s) == v_t` for each `t = op(x, s)`. Used as a debug
-   *         check after the refinement loop concludes sat.
+   * @return True if every relevant abstracted term is consistent with the
+   *         current model, i.e. `op(v_x, v_s) == v_t` for each `t = op(x, s)`.
+   *         Used as a debug check after the refinement loop concludes sat.
    */
   bool isModelConsistent();
 #endif
@@ -197,7 +218,12 @@ class AbstractionModule : protected EnvObj
   /**
    * Map from abstraction constant `t` to the node it abstracts. The abstracted
    * node is always binary (n-ary multiplications are binarized first), which
-   * the binary lemma schemes of d_lemmas rely on.
+   * the binary lemma schemes of d_lemmas rely on. Its operands are abstracted
+   * terms, i.e., they may contain abstraction constants themselves.
+   *
+   * Not context-dependent (as d_cache): abstraction constants are reused
+   * across user contexts. Which of them are refined is determined by
+   * d_relevant.
    */
   std::unordered_map<Node, Node> d_abs2node;
 
@@ -210,12 +236,45 @@ class AbstractionModule : protected EnvObj
   std::unordered_map<Node, Node> d_cache;
 
   /**
+   * The abstraction constants that occur in the abstraction of a fact that
+   * was asserted in the current user context, and the abstraction constants
+   * they (transitively) depend on, e.g., `t1` for `t2 = bvmul(t1, c)`. Only
+   * these are refined by check(), see notifyFact().
+   *
+   * In incremental mode, the terms abstracted by the constants in d_abs2node
+   * may not occur in the current user context anymore. Refining them is not
+   * only wasted work, their lemmas may also mention terms that are not part of
+   * the current user context, e.g., variables that were eliminated by a
+   * top-level substitution in the meantime. The model value of such a variable
+   * is determined by the substitution, not by the SAT solver, hence the facts
+   * the lemma atoms induce would be inconsistent with the model.
+   *
+   * Context-dependent on the user context rather than the SAT context, such
+   * that every node is traversed at most once per user context (see
+   * d_visited). Refining an abstraction that only occurs in facts asserted in
+   * other SAT contexts of the current user context is sound, since its lemmas
+   * only mention terms of the current user context: a variable that occurs in
+   * an assertion of the current user context is never eliminated without
+   * asserting its substitution (see NonClausalSimp).
+   */
+  context::CDHashSet<Node> d_relevant;
+
+  /**
+   * The (abstracted) nodes visited by notifyFact() in the current user
+   * context. Ensures that every node is traversed at most once per user
+   * context, since notifyFact() is called whenever a fact is asserted.
+   */
+  context::CDHashSet<Node> d_visited;
+
+  /**
    * Number of tier-3 value-instantiation lemmas added so far for each
    * abstraction constant. Once this reaches the per-term budget
    * (bit-width / bvAbstractionValueInstDivisor), the tier-4 bit-blasting
    * fallback is used instead.
+   *
+   * Context-dependent, see `d_bitblasted`.
    */
-  std::unordered_map<Node, uint64_t> d_valueInstCount;
+  context::CDHashMap<Node, uint64_t> d_valueInstCount;
 
   /**
    * The abstraction constants for which the tier-4 bit-blasting lemma was

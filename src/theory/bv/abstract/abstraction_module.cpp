@@ -29,6 +29,9 @@ AbstractionModule::AbstractionModule(Env& env, TheoryBV* bv)
       d_absSize(options().bv.bvAbstractionSize),
       d_valLimiter(options().bv.bvAbstractionValueLimiter),
       d_lemmas(nodeManager()),
+      d_relevant(userContext()),
+      d_visited(userContext()),
+      d_valueInstCount(userContext()),
       d_bitblasted(userContext()),
       d_added(userContext()),
       d_stats(statisticsRegistry())
@@ -180,6 +183,39 @@ Node AbstractionModule::abstract(TNode fact)
   return d_cache.at(fact);
 }
 
+void AbstractionModule::notifyFact(TNode afact)
+{
+  std::vector<TNode> visit{afact};
+  do
+  {
+    TNode cur = visit.back();
+    visit.pop_back();
+    if (d_visited.contains(cur))
+    {
+      continue;
+    }
+    d_visited.insert(cur);
+    auto it = d_abs2node.find(cur);
+    if (it != d_abs2node.end())
+    {
+      d_relevant.insert(cur);
+      // The operands of the abstracted term may contain abstraction constants,
+      // e.g., `t1` for `t2 = bvmul(t1, c)`. The value of `t2` is only
+      // consistent if the value of `t1` is.
+      visit.insert(visit.end(), it->second.begin(), it->second.end());
+      continue;
+    }
+    // Note: In contrast to abstract(), we cannot skip terms of other theories
+    //       here, since the theory of a node of `afact` may differ from the
+    //       theory of the node it abstracts. For example, with
+    //       --theoryof-mode=term, `(= (bvmul x x) 2)` is owned by THEORY_BV,
+    //       but its abstraction `(= t 2)` is owned by THEORY_UF (`t` is a
+    //       variable). Descending into terms of other theories is harmless,
+    //       every node is visited at most once per user context.
+    visit.insert(visit.end(), cur.begin(), cur.end());
+  } while (!visit.empty());
+}
+
 bool AbstractionModule::isAdded(const Node& lemma)
 {
   return d_added.contains(rewrite(lemma));
@@ -203,6 +239,16 @@ void AbstractionModule::check(std::vector<Node>& lemmas,
   std::vector<Node> vals(3);
   for (const auto& [t, n] : d_abs2node)
   {
+    // Only refine relevant abstractions, see d_relevant.
+    //
+    // Note: We iterate over d_abs2node rather than over d_relevant, i.e., we
+    //       do not refine in the order in which facts were asserted. The
+    //       order in which terms are refined determines the order of the
+    //       refinement lemmas, which can considerably affect performance.
+    if (!d_relevant.contains(t))
+    {
+      continue;
+    }
     Assert(abstractable(n));
     Assert(n.getNumChildren() == 2);
     // A term that was refined via tier 4 is fully constrained by the
@@ -286,7 +332,9 @@ void AbstractionModule::check(std::vector<Node>& lemmas,
     // No tier-1/2 lemma violated, fall back to value instantiation if we have
     // not exhausted the instantiation budget for this term yet.
     uint64_t budget = utils::getSize(t) / d_valLimiter;
-    if (d_valueInstCount[t] < budget)
+    auto itc = d_valueInstCount.find(t);
+    uint64_t count = itc == d_valueInstCount.end() ? 0 : itc->second;
+    if (count < budget)
     {
       // Tier 3: value instantiation.
       Node lemma =
@@ -296,7 +344,7 @@ void AbstractionModule::check(std::vector<Node>& lemmas,
       if (!isAdded(lemma))
       {
         addLemma(lemmas, lemma);
-        ++d_valueInstCount[t];
+        d_valueInstCount.insert(t, count + 1);
         ++d_stats.d_numLemmasTier3;
         continue;
       }
@@ -321,6 +369,10 @@ bool AbstractionModule::isModelConsistent()
   NodeManager* nm = nodeManager();
   for (const auto& [t, n] : d_abs2node)
   {
+    if (!d_relevant.contains(t))
+    {
+      continue;
+    }
     Assert(abstractable(n));
     Assert(n.getNumChildren() == 2);
     Node xval = d_bv->getValue(n[0]);
@@ -353,6 +405,11 @@ TNode AbstractionModule::getAbstraction(TNode node) const
 {
   Assert(isAbstracted(node));
   return d_cache.at(node);
+}
+
+bool AbstractionModule::isRelevant(TNode t) const
+{
+  return d_relevant.contains(t);
 }
 
 }  // namespace abstract

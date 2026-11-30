@@ -320,6 +320,7 @@ set(regress_0_tests
   regress0/bv/abstract/cross-term-div-mul-rem.smt2
   regress0/bv/abstract/eagerrefine1.smt2
   regress0/bv/abstract/incremental-refine.smt2
+  regress0/bv/abstract/incremental-stale-abstraction.smt2
   regress0/bv/abstract/issue9874.smt2
   regress0/bv/abstract/model-mul.smt2
   regress0/bv/abstract/murxla-346218efd24c9aba.min.smt2

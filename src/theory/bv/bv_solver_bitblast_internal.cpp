@@ -52,7 +52,16 @@ void BVSolverBitblastInternal::addBBLemma(TNode fact)
   // original atom `fact`: that is the literal the SAT solver decides and the
   // term the equality engine reasons about, only the circuit it is equivalent
   // to is abstracted. This over-approximates and is refined in postCheck().
-  addBBLemma(fact, d_am ? d_am->abstract(fact) : Node(fact));
+  if (d_am == nullptr)
+  {
+    addBBLemma(fact, fact);
+    return;
+  }
+  Node afact = d_am->abstract(fact);
+  // Only the abstractions that occur in facts asserted in the current user
+  // context are refined.
+  d_am->notifyFact(afact);
+  addBBLemma(fact, afact);
 }
 
 void BVSolverBitblastInternal::addBBLemma(TNode fact, TNode afact)
@@ -237,12 +246,18 @@ Node BVSolverBitblastInternal::getValue(TNode node, bool initialize)
   // to for this term, as BVSolverBitblast::getValue does. Note that if the
   // constant is not fully assigned, we return the null node below (for
   // initialize == false) and TheoryBV::getValue falls back to evaluating the
-  // term bottom-up, which is what the model does for such a term.
+  // term bottom-up, which is what the model does for such a term. The same
+  // applies if the abstraction constant is not relevant, i.e., not refined,
+  // in the current user context.
   if (d_am && d_am->abstractable(node) && d_am->isAbstracted(node))
   {
-    Trace("bv-abstraction") << "getValue: " << node << " -> "
-                            << d_am->getAbstraction(node) << std::endl;
-    node = d_am->getAbstraction(node);
+    TNode t = d_am->getAbstraction(node);
+    if (d_am->isRelevant(t))
+    {
+      Trace("bv-abstraction")
+          << "getValue: " << node << " -> " << t << std::endl;
+      node = t;
+    }
   }
 
   NodeManager* nm = node.getNodeManager();

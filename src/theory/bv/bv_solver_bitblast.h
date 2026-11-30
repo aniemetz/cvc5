@@ -90,6 +90,21 @@ class BVSolverBitblast : public BVSolver
   void handleEagerAtom(TNode fact, bool assertFact);
 
   /**
+   * Abstract the arithmetic subterms of an asserted fact (if --bv-abstraction
+   * is enabled) and notify the abstraction module that it was asserted, which
+   * marks the abstractions that occur in it as relevant for refinement.
+   *
+   * Note that this is only called on facts that are not in
+   * d_factLiteralCache yet. This is sufficient since d_factLiteralCache is
+   * SAT-context-dependent, thus a fact that is in the cache was notified in
+   * the current user context.
+   *
+   * @param fact The asserted fact.
+   * @return The abstraction of `fact` (`fact` if abstraction is disabled).
+   */
+  Node abstractFact(TNode fact);
+
+  /**
    * Run the CEGAR abstraction-refinement loop after an initial SAT result.
    *
    * Repeatedly checks the current model against the abstracted arithmetic terms
